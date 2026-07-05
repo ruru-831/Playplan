@@ -24,6 +24,15 @@ service cloud.firestore {
         );
     }
 
+    function validDateOrNull(value) {
+      return value == null
+        || (
+          value is string
+          && value.size() == 10
+          && value.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        );
+    }
+
     function validColor(value) {
       return value is string
         && value.size() == 7
@@ -82,6 +91,39 @@ service cloud.firestore {
           !request.resource.data.keys().hasAny(['creator_color'])
           || validColor(request.resource.data.creator_color)
         )
+        && validIsoDateString(request.resource.data.created_at)
+        && validIsoDateString(request.resource.data.updated_at);
+    }
+
+    function validTodo(todoId) {
+      return todoId.size() > 0
+        && todoId.size() <= 120
+        && request.resource.data.keys().hasOnly([
+          'id',
+          'title',
+          'due_date',
+          'due_time',
+          'memo',
+          'completed',
+          'created_at',
+          'updated_at'
+        ])
+        && request.resource.data.id == todoId
+        && request.resource.data.id is string
+        && request.resource.data.id.size() > 0
+        && request.resource.data.id.size() <= 120
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 100
+        && validDateOrNull(request.resource.data.due_date)
+        && validTime(request.resource.data.due_time)
+        && (
+          request.resource.data.due_time == null
+          || request.resource.data.due_date != null
+        )
+        && request.resource.data.memo is string
+        && request.resource.data.memo.size() <= 500
+        && request.resource.data.completed is bool
         && validIsoDateString(request.resource.data.created_at)
         && validIsoDateString(request.resource.data.updated_at);
     }
@@ -179,6 +221,11 @@ service cloud.firestore {
     match /users/{userId}/events/{eventId} {
       allow read, delete: if isOwnerUser(userId);
       allow create, update: if isOwnerUser(userId) && validEvent(eventId);
+    }
+
+    match /users/{userId}/todos/{todoId} {
+      allow read, delete: if isOwnerUser(userId);
+      allow create, update: if isOwnerUser(userId) && validTodo(todoId);
     }
 
     match /users/{userId}/calendarMemberships/{calendarId} {
@@ -286,6 +333,12 @@ service cloud.firestore {
             !resource.data.keys().hasAny(['created_by'])
             || request.resource.data.created_by == resource.data.created_by
           );
+        allow delete: if canEditCalendar(calendarId);
+      }
+
+      match /todos/{todoId} {
+        allow read: if isCalendarMember(calendarId);
+        allow create, update: if canEditCalendar(calendarId) && validTodo(todoId);
         allow delete: if canEditCalendar(calendarId);
       }
     }

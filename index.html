@@ -32,6 +32,37 @@
         <button id="copyInviteLinkBtn" class="button subtle hidden" type="button">共有リンクをコピー</button>
         <button id="changeThemeColorBtn" class="button subtle hidden" type="button">テーマカラーを変更</button>
         <button id="deleteSharedCalendarBtn" class="button danger hidden" type="button">カレンダーを削除</button>
+        <div class="menu-section settings-section">
+          <h3>設定</h3>
+          <div class="menu-settings">
+            <div class="panel-heading auth-heading">
+              <h2>同期</h2>
+              <div class="auth-primary-actions">
+                <button id="googleLoginBtn" class="button primary">Googleでログイン</button>
+                <button id="logoutBtn" class="button subtle hidden">ログアウト</button>
+              </div>
+            </div>
+            <p id="syncStatus" class="mode-message">この端末の予定は localStorage に保存されます。</p>
+            <p id="authStatus" class="muted">Googleでログインすると、PCとスマホで同じ予定を見られます。</p>
+            <div class="auth-actions">
+              <button id="migrateBtn" class="button subtle hidden">この端末の予定を同期する</button>
+            </div>
+            <div class="notification-settings">
+              <h2>通知</h2>
+              <div class="search-row">
+                <select id="reminderMinutes">
+                  <option value="0">予定時刻</option>
+                  <option value="5" selected>5分前</option>
+                  <option value="10">10分前</option>
+                  <option value="30">30分前</option>
+                  <option value="60">1時間前</option>
+                </select>
+                <button id="notificationBtn" class="button subtle">アプリ内通知をオン</button>
+              </div>
+              <p class="muted">PlayPlanを開いている間、予定時刻の少し前に画面内通知を表示します。</p>
+            </div>
+          </div>
+        </div>
       </nav>
 
       <main class="layout">
@@ -58,21 +89,6 @@
         </div>
 
         <aside class="side-panel">
-          <section class="panel auth-panel">
-            <div class="panel-heading auth-heading">
-              <h2>同期</h2>
-              <div class="auth-primary-actions">
-                <button id="googleLoginBtn" class="button primary">Googleでログイン</button>
-                <button id="logoutBtn" class="button subtle hidden">ログアウト</button>
-              </div>
-            </div>
-            <p id="syncStatus" class="mode-message">この端末の予定は localStorage に保存されます。</p>
-            <p id="authStatus" class="muted">Googleでログインすると、PCとスマホで同じ予定を見られます。</p>
-            <div class="auth-actions">
-              <button id="migrateBtn" class="button subtle hidden">この端末の予定を同期する</button>
-            </div>
-          </section>
-
           <section class="panel today-panel">
             <div class="panel-heading">
               <h2>今日の予定</h2>
@@ -91,19 +107,17 @@
             <div id="searchResult" class="event-list empty">日付を選んでください</div>
           </section>
 
-          <section class="panel notification-panel">
-            <h2>通知</h2>
-            <div class="search-row">
-              <select id="reminderMinutes">
-                <option value="0">予定時刻</option>
-                <option value="5" selected>5分前</option>
-                <option value="10">10分前</option>
-                <option value="30">30分前</option>
-                <option value="60">1時間前</option>
-              </select>
-              <button id="notificationBtn" class="button subtle">アプリ内通知をオン</button>
+          <section class="panel todo-panel">
+            <div class="panel-heading">
+              <h2>ToDo</h2>
+              <button id="newTodoBtn" class="button primary">ToDoを追加</button>
             </div>
-            <p class="muted">PlayPlanを開いている間、予定時刻の少し前に画面内通知を表示します。</p>
+            <div id="urgentTodoList" class="todo-list empty">未完了ToDoはありません</div>
+          </section>
+
+          <section class="panel todo-panel">
+            <h2>今週以降・期限なし</h2>
+            <div id="laterTodoList" class="todo-list empty">未完了ToDoはありません</div>
           </section>
         </aside>
       </main>
@@ -161,6 +175,51 @@
         <div id="shareCalendarList" class="share-calendar-list empty">共有できるカレンダーがありません</div>
         <div class="dialog-actions">
           <button type="button" id="cancelShareEventBtn" class="button subtle">キャンセル</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="todoDialog" class="dialog">
+      <form id="todoForm" method="dialog">
+        <div class="dialog-header">
+          <h2 id="todoDialogTitle">ToDoを追加</h2>
+          <button type="button" id="closeTodoDialogBtn" class="icon-button" aria-label="閉じる">×</button>
+        </div>
+        <input id="todoId" type="hidden" />
+        <label>
+          ToDo名
+          <input id="todoTitle" type="text" maxlength="100" required />
+        </label>
+        <div class="two-cols">
+          <label>
+            期限日
+            <input id="todoDueDate" type="date" />
+          </label>
+          <label>
+            期限時間
+            <input id="todoDueTime" type="time" />
+          </label>
+        </div>
+        <label>
+          メモ
+          <textarea id="todoMemo" rows="4" maxlength="500"></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button type="button" id="shareTodoBtn" class="button subtle hidden">共有ToDoへ共有</button>
+          <button type="submit" class="button primary">保存</button>
+          <button type="button" id="deleteTodoBtn" class="button danger hidden">削除</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="shareTodoDialog" class="dialog">
+      <form method="dialog">
+        <div class="dialog-header simple">
+          <h2>共有先を選択</h2>
+        </div>
+        <div id="shareTodoCalendarList" class="share-calendar-list empty">共有できるカレンダーがありません</div>
+        <div class="dialog-actions">
+          <button type="button" id="cancelShareTodoBtn" class="button subtle">キャンセル</button>
         </div>
       </form>
     </dialog>

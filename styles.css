@@ -80,6 +80,7 @@ button {
   border-left: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow);
+  overflow-y: auto;
 }
 
 .menu-header {
@@ -145,6 +146,31 @@ button {
   color: var(--muted);
   font-size: 14px;
   text-align: center;
+}
+
+.settings-section {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.menu-settings {
+  display: grid;
+  gap: 10px;
+}
+
+.menu-settings .search-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.notification-settings {
+  display: grid;
+  gap: 8px;
+}
+
+.notification-settings h2 {
+  margin: 4px 0 0;
+  font-size: 16px;
 }
 
 .eyebrow {
@@ -554,9 +580,27 @@ h2 {
   color: #12351f;
 }
 
+.todo-chip {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 3px 5px;
+  overflow: hidden;
+  border: 1px dashed #d86445;
+  border-radius: 5px;
+  background: #fff4ef;
+  color: #8d3b22;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .side-panel {
   display: grid;
-  grid-template-rows: auto repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
   gap: 12px;
   overflow: visible;
 }
@@ -570,7 +614,8 @@ h2 {
 .auth-panel,
 .today-panel,
 .search-panel,
-.notification-panel {
+.notification-panel,
+.todo-panel {
   display: grid;
   gap: 10px;
 }
@@ -623,6 +668,10 @@ h2 {
 
 .notification-panel {
   grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.todo-panel {
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .notification-panel .search-row {
@@ -726,7 +775,8 @@ h2 {
 }
 
 .today-panel .event-list,
-.search-panel .event-list {
+.search-panel .event-list,
+.todo-panel .todo-list {
   min-height: 0;
   max-height: none;
   overflow-y: auto;
@@ -738,11 +788,82 @@ h2 {
   font-size: 14px;
 }
 
+.todo-list {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.todo-list.empty {
+  color: var(--muted);
+  font-size: 14px;
+}
+
 .today-panel .event-list.empty,
-.search-panel .event-list.empty {
+.search-panel .event-list.empty,
+.todo-panel .todo-list.empty {
   align-items: center;
   justify-content: center;
   text-align: center;
+}
+
+.todo-group {
+  display: grid;
+  gap: 6px;
+}
+
+.todo-group h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.todo-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-left: 4px solid #d86445;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.todo-item.overdue {
+  border-left-color: var(--danger);
+  background: #fff7f7;
+}
+
+.todo-item input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.todo-open {
+  all: unset;
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.todo-open strong,
+.todo-open span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-open strong {
+  font-size: 14px;
+}
+
+.todo-open span {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .event-list > button {
@@ -1165,7 +1286,8 @@ label {
 
   .today-panel,
   .search-panel,
-  .notification-panel {
+  .notification-panel,
+  .todo-panel {
     grid-template-rows: auto;
   }
 
@@ -1176,7 +1298,8 @@ label {
   }
 
   .today-panel .event-list,
-  .search-panel .event-list {
+  .search-panel .event-list,
+  .todo-panel .todo-list {
     max-height: 260px;
   }
 

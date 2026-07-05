@@ -37,6 +37,8 @@ const state = {
   localEvents: [],
   remoteEvents: [],
   events: [],
+  todos: [],
+  todosLoaded: false,
   sharedCalendars: [],
   activeCalendar: { type: "personal", id: PERSONAL_CALENDAR_ID, name: "\u500b\u4eba\u30ab\u30ec\u30f3\u30c0\u30fc" },
   activeMemberRole: "owner",
@@ -59,6 +61,7 @@ const state = {
   auth: null,
   db: null,
   unsubscribeEvents: null,
+  unsubscribeTodos: null,
   unsubscribeMemberships: null
 };
 
@@ -73,6 +76,23 @@ const els = {
   activeCalendarTitle: document.querySelector("#activeCalendarTitle"),
   calendarRoot: document.querySelector("#calendarRoot"),
   todayList: document.querySelector("#todayList"),
+  urgentTodoList: document.querySelector("#urgentTodoList"),
+  laterTodoList: document.querySelector("#laterTodoList"),
+  newTodoBtn: document.querySelector("#newTodoBtn"),
+  todoDialog: document.querySelector("#todoDialog"),
+  todoForm: document.querySelector("#todoForm"),
+  todoDialogTitle: document.querySelector("#todoDialogTitle"),
+  closeTodoDialogBtn: document.querySelector("#closeTodoDialogBtn"),
+  todoId: document.querySelector("#todoId"),
+  todoTitle: document.querySelector("#todoTitle"),
+  todoDueDate: document.querySelector("#todoDueDate"),
+  todoDueTime: document.querySelector("#todoDueTime"),
+  todoMemo: document.querySelector("#todoMemo"),
+  deleteTodoBtn: document.querySelector("#deleteTodoBtn"),
+  shareTodoBtn: document.querySelector("#shareTodoBtn"),
+  shareTodoDialog: document.querySelector("#shareTodoDialog"),
+  shareTodoCalendarList: document.querySelector("#shareTodoCalendarList"),
+  cancelShareTodoBtn: document.querySelector("#cancelShareTodoBtn"),
   searchDate: document.querySelector("#searchDate"),
   searchBtn: document.querySelector("#searchBtn"),
   searchResult: document.querySelector("#searchResult"),
@@ -172,6 +192,12 @@ function bindEvents() {
   els.deleteEventBtn.addEventListener("click", handleDeleteEvent);
   els.shareEventBtn.addEventListener("click", openShareEventDialog);
   els.cancelShareEventBtn.addEventListener("click", () => els.shareEventDialog.close());
+  els.newTodoBtn.addEventListener("click", () => openTodoDialog());
+  els.closeTodoDialogBtn.addEventListener("click", () => els.todoDialog.close());
+  els.todoForm.addEventListener("submit", handleSaveTodo);
+  els.deleteTodoBtn.addEventListener("click", handleDeleteTodo);
+  els.shareTodoBtn.addEventListener("click", openShareTodoDialog);
+  els.cancelShareTodoBtn.addEventListener("click", () => els.shareTodoDialog.close());
   els.searchBtn.addEventListener("click", renderSearch);
   els.searchDate.addEventListener("change", renderSearch);
   els.notificationBtn.addEventListener("click", requestNotificationPermission);
@@ -675,6 +701,46 @@ function normalizeEvent(raw) {
   return eventItem;
 }
 
+function normalizeTodo(raw) {
+  if (!raw || typeof raw !== "object") return null;
+
+  const id = String(raw.id || "").trim();
+  const title = String(raw.title || "").trim();
+  if (!id || !title) return null;
+
+  const dueDate = normalizeDateKey(raw.due_date);
+  const dueTime = dueDate ? normalizeTime(raw.due_time) || null : null;
+  const createdAt = String(raw.created_at || new Date().toISOString());
+  const updatedAt = String(raw.updated_at || createdAt);
+
+  return {
+    id,
+    title: title.slice(0, 100),
+    due_date: dueDate,
+    due_time: dueTime,
+    memo: String(raw.memo || "").slice(0, 500),
+    completed: Boolean(raw.completed),
+    created_at: createdAt,
+    updated_at: updatedAt
+  };
+}
+
+function normalizeDateKey(value) {
+  const dateKey = String(value || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : null;
+}
+
+function sortTodos(a, b) {
+  const aDate = a.due_date || "9999-12-31";
+  const bDate = b.due_date || "9999-12-31";
+  return (
+    aDate.localeCompare(bDate) ||
+    (a.due_time || "").localeCompare(b.due_time || "") ||
+    a.title.localeCompare(b.title, "ja") ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 function sanitizeReminder(value) {
   const allowed = [0, 5, 10, 30, 60];
   const numeric = Number(value);
@@ -805,13 +871,16 @@ async function setupFirebase() {
       if (typeof state.unsubscribeEvents === "function") {
         state.unsubscribeEvents();
       }
+      unsubscribeTodos();
       if (typeof state.unsubscribeMemberships === "function") {
         state.unsubscribeMemberships();
       }
 
       state.user = user;
       state.remoteEvents = [];
+      state.todos = [];
       state.remoteLoaded = !user;
+      state.todosLoaded = !user;
       state.syncError = "";
       state.unsubscribeEvents = null;
       state.unsubscribeMemberships = null;
@@ -827,6 +896,7 @@ async function setupFirebase() {
           acceptInviteCode(state.pendingInviteCode);
         } else {
           subscribeToActiveEvents();
+          subscribeToActiveTodos();
         }
       } else {
         switchActiveCalendar({ type: "personal" }, { keepMenuOpen: true });
@@ -909,6 +979,76 @@ function subscribeToActiveEvents() {
   }
 
   subscribeToPersonalEvents(state.user.uid);
+}
+
+function unsubscribeTodos() {
+  if (typeof state.unsubscribeTodos === "function") {
+    state.unsubscribeTodos();
+  }
+  state.unsubscribeTodos = null;
+}
+
+function subscribeToActiveTodos() {
+  unsubscribeTodos();
+  state.todos = [];
+  state.todosLoaded = false;
+
+  if (!state.user || !state.firebaseReady) {
+    state.todosLoaded = true;
+    renderTodos();
+    return;
+  }
+
+  if (isSharedCalendar()) {
+    subscribeToSharedTodos(state.activeCalendar.id);
+    return;
+  }
+
+  subscribeToPersonalTodos(state.user.uid);
+}
+
+function subscribeToPersonalTodos(uid) {
+  const todosRef = collection(state.db, "users", uid, "todos");
+  state.unsubscribeTodos = onSnapshot(
+    todosRef,
+    (snapshot) => {
+      state.todos = snapshot.docs
+        .map((item) => normalizeTodo({ id: item.id, ...item.data() }))
+        .filter(Boolean)
+        .sort(sortTodos);
+      state.todosLoaded = true;
+      renderTodos();
+      if (state.view === "month") renderMonth();
+    },
+    (error) => {
+      console.error(error);
+      state.todos = [];
+      state.todosLoaded = true;
+      renderTodos();
+    }
+  );
+}
+
+function subscribeToSharedTodos(calendarId) {
+  const todosRef = collection(state.db, "sharedCalendars", calendarId, "todos");
+  state.unsubscribeTodos = onSnapshot(
+    todosRef,
+    (snapshot) => {
+      state.todos = snapshot.docs
+        .map((item) => normalizeTodo({ id: item.id, ...item.data() }))
+        .filter(Boolean)
+        .sort(sortTodos);
+      state.todosLoaded = true;
+      renderTodos();
+      if (state.view === "month") renderMonth();
+    },
+    (error) => {
+      console.error(error);
+      state.todos = [];
+      state.todosLoaded = true;
+      renderTodos();
+    }
+  );
 }
 
 function subscribeToPersonalEvents(uid) {
@@ -1076,9 +1216,12 @@ function switchActiveCalendar(nextCalendar, options = {}) {
   }
 
   state.remoteEvents = [];
+  state.todos = [];
   state.remoteLoaded = !state.user;
+  state.todosLoaded = !state.user;
   state.syncError = "";
   subscribeToActiveEvents();
+  subscribeToActiveTodos();
   reconcileVisibleEvents();
   render();
   renderCalendarMenu();
@@ -1276,8 +1419,9 @@ async function handleDeleteSharedCalendar() {
   const calendarId = state.activeCalendar.id;
 
   try {
-    const [eventsSnapshot, membersSnapshot] = await Promise.all([
+    const [eventsSnapshot, todosSnapshot, membersSnapshot] = await Promise.all([
       getDocs(collection(state.db, "sharedCalendars", calendarId, "events")),
+      getDocs(collection(state.db, "sharedCalendars", calendarId, "todos")),
       getDocs(collection(state.db, "sharedCalendars", calendarId, "members"))
     ]);
 
@@ -1286,6 +1430,9 @@ async function handleDeleteSharedCalendar() {
 
     eventsSnapshot.docs.forEach((eventDoc) => {
       batch.delete(doc(state.db, "sharedCalendars", calendarId, "events", eventDoc.id));
+    });
+    todosSnapshot.docs.forEach((todoDoc) => {
+      batch.delete(doc(state.db, "sharedCalendars", calendarId, "todos", todoDoc.id));
     });
     membersSnapshot.docs.forEach((memberDoc) => {
       batch.delete(doc(state.db, "users", memberDoc.id, "calendarMemberships", calendarId));
@@ -1390,6 +1537,7 @@ async function acceptInviteCode(inviteCode) {
       appAlert("\u5171\u6709\u30ea\u30f3\u30af\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093\u3067\u3057\u305f\u3002");
       clearPendingInviteCode();
       subscribeToActiveEvents();
+      subscribeToActiveTodos();
       return;
     }
 
@@ -1418,6 +1566,7 @@ async function acceptInviteCode(inviteCode) {
     clearPendingInviteCode();
     state.syncError = "\u5171\u6709\u30ab\u30ec\u30f3\u30c0\u30fc\u3078\u306e\u53c2\u52a0\u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002";
     subscribeToActiveEvents();
+    subscribeToActiveTodos();
     render();
   }
 }
@@ -1742,6 +1891,7 @@ function render() {
   if (state.view === "week") renderWeek();
   renderToday();
   renderSearch();
+  renderTodos();
   renderSyncState();
   renderCalendarMenu();
   syncSidePanelHeight();
@@ -1888,6 +2038,21 @@ function createDayCell(date, isMuted) {
     });
     cell.appendChild(chip);
   });
+
+  getTodosByDate(key)
+    .filter((item) => !item.completed)
+    .slice(0, 3)
+    .forEach((item) => {
+      const chip = document.createElement("button");
+      chip.className = "todo-chip";
+      chip.type = "button";
+      chip.textContent = `${item.due_time ? `${item.due_time} ` : ""}${item.title}`;
+      chip.addEventListener("click", (clickEvent) => {
+        clickEvent.stopPropagation();
+        openTodoDialog(item);
+      });
+      cell.appendChild(chip);
+    });
 
   return cell;
 }
@@ -2056,6 +2221,286 @@ function renderEventList(root, items) {
     button.appendChild(article);
     root.appendChild(button);
   });
+}
+
+function renderTodos() {
+  renderTodoList(els.urgentTodoList, getTodoGroups(["overdue", "today"]));
+  renderTodoList(els.laterTodoList, getTodoGroups(["week", "none"]));
+  els.newTodoBtn.disabled = !canEditTodos();
+}
+
+function getTodoGroups(keys) {
+  const grouped = {
+    overdue: { label: "\u671f\u9650\u5207\u308c", items: [] },
+    today: { label: "\u4eca\u65e5\u307e\u3067", items: [] },
+    week: { label: "\u4eca\u9031\u4ee5\u964d", items: [] },
+    none: { label: "\u671f\u9650\u306a\u3057", items: [] }
+  };
+
+  const today = toDateKey(new Date());
+  state.todos
+    .filter((item) => !item.completed)
+    .sort(sortTodos)
+    .forEach((item) => {
+      if (!item.due_date) {
+        grouped.none.items.push(item);
+      } else if (item.due_date < today) {
+        grouped.overdue.items.push(item);
+      } else if (item.due_date === today) {
+        grouped.today.items.push(item);
+      } else {
+        grouped.week.items.push(item);
+      }
+    });
+
+  return keys.map((key) => grouped[key]).filter(Boolean);
+}
+
+function renderTodoList(root, groups) {
+  root.replaceChildren();
+
+  if (!state.user || !state.firebaseReady) {
+    root.textContent = "\u30ed\u30b0\u30a4\u30f3\u3059\u308b\u3068ToDo\u3092\u4f7f\u3048\u307e\u3059";
+    root.classList.add("empty");
+    return;
+  }
+
+  if (!state.todosLoaded) {
+    root.textContent = "\u8aad\u307f\u8fbc\u307f\u4e2d\u3067\u3059";
+    root.classList.add("empty");
+    return;
+  }
+
+  const visibleGroups = groups.filter((group) => group.items.length);
+  if (!visibleGroups.length) {
+    root.textContent = "\u672a\u5b8c\u4e86ToDo\u306f\u3042\u308a\u307e\u305b\u3093";
+    root.classList.add("empty");
+    return;
+  }
+
+  root.classList.remove("empty");
+  visibleGroups.forEach((group) => {
+    const section = document.createElement("section");
+    section.className = "todo-group";
+
+    const heading = document.createElement("h3");
+    heading.textContent = group.label;
+    section.appendChild(heading);
+
+    group.items.forEach((item) => {
+      section.appendChild(createTodoListItem(item));
+    });
+
+    root.appendChild(section);
+  });
+}
+
+function createTodoListItem(item) {
+  const row = document.createElement("article");
+  row.className = "todo-item";
+  if (item.due_date && item.due_date < toDateKey(new Date())) row.classList.add("overdue");
+
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = false;
+  checkbox.disabled = !canEditTodos();
+  checkbox.addEventListener("click", (event) => event.stopPropagation());
+  checkbox.addEventListener("change", (event) => {
+    event.currentTarget.checked = false;
+    handleToggleTodoComplete(item);
+  });
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "todo-open";
+  button.addEventListener("click", () => openTodoDialog(item));
+
+  const title = document.createElement("strong");
+  title.textContent = item.title;
+
+  const meta = document.createElement("span");
+  meta.textContent = formatTodoDue(item);
+
+  button.append(title, meta);
+  row.append(checkbox, button);
+  return row;
+}
+
+function formatTodoDue(item) {
+  if (!item.due_date) return "\u671f\u9650\u306a\u3057";
+  return item.due_time ? `${item.due_date} ${item.due_time}` : item.due_date;
+}
+
+function canEditTodos() {
+  return Boolean(state.user && state.firebaseReady && canEditActiveCalendar());
+}
+
+function openTodoDialog(item = null) {
+  if (!item && !canEditTodos()) {
+    appAlert(isSharedCalendar() ? "\u3053\u306e\u5171\u6709\u30ab\u30ec\u30f3\u30c0\u30fc\u306f\u8aad\u307f\u53d6\u308a\u5c02\u7528\u3067\u3059\u3002" : "ToDo\u3092\u4f7f\u3046\u306b\u306fGoogle\u30ed\u30b0\u30a4\u30f3\u304c\u5fc5\u8981\u3067\u3059\u3002");
+    return;
+  }
+
+  const readOnly = !canEditTodos();
+  els.todoDialogTitle.textContent = item ? "ToDo\u3092\u7de8\u96c6" : "ToDo\u3092\u8ffd\u52a0";
+  els.todoId.value = item?.id || "";
+  els.todoTitle.value = item?.title || "";
+  els.todoDueDate.value = item?.due_date || "";
+  els.todoDueTime.value = item?.due_time || "";
+  els.todoMemo.value = item?.memo || "";
+  [els.todoTitle, els.todoDueDate, els.todoDueTime, els.todoMemo].forEach((input) => {
+    input.disabled = readOnly;
+  });
+  els.todoForm.querySelector('button[type="submit"]').classList.toggle("hidden", readOnly);
+  els.deleteTodoBtn.classList.toggle("hidden", !item || readOnly);
+  els.shareTodoBtn.classList.toggle("hidden", !(item && isPersonalCalendar() && state.user && state.firebaseReady));
+  els.todoDialog.showModal();
+}
+
+async function handleSaveTodo(event) {
+  event.preventDefault();
+  if (!canEditTodos()) {
+    appAlert("\u3053\u306eToDo\u306f\u4fdd\u5b58\u3067\u304d\u307e\u305b\u3093\u3002");
+    return;
+  }
+
+  const id = els.todoId.value || crypto.randomUUID();
+  const now = new Date().toISOString();
+  const previousTodo = state.todos.find((item) => item.id === id) || null;
+  const nextTodo = normalizeTodo({
+    id,
+    title: els.todoTitle.value.trim(),
+    due_date: els.todoDueDate.value || null,
+    due_time: els.todoDueDate.value ? els.todoDueTime.value || null : null,
+    memo: els.todoMemo.value.trim(),
+    completed: previousTodo?.completed || false,
+    created_at: previousTodo?.created_at || now,
+    updated_at: now
+  });
+
+  if (!nextTodo) {
+    appAlert("ToDo\u306e\u5165\u529b\u5185\u5bb9\u304c\u6b63\u3057\u304f\u3042\u308a\u307e\u305b\u3093\u3002");
+    return;
+  }
+
+  try {
+    await writeTodo(nextTodo);
+    els.todoDialog.close();
+  } catch (error) {
+    console.error(error);
+    appAlert("ToDo\u306e\u4fdd\u5b58\u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002");
+  }
+}
+
+async function writeTodo(todo) {
+  if (isSharedCalendar()) {
+    await setDoc(doc(state.db, "sharedCalendars", state.activeCalendar.id, "todos", todo.id), todo);
+    return;
+  }
+
+  await setDoc(doc(state.db, "users", state.user.uid, "todos", todo.id), todo);
+}
+
+async function handleDeleteTodo() {
+  const id = els.todoId.value;
+  if (!id || !canEditTodos() || !(await appConfirm("\u3053\u306eToDo\u3092\u524a\u9664\u3057\u307e\u3059\u304b\uff1f"))) return;
+
+  try {
+    if (isSharedCalendar()) {
+      await deleteDoc(doc(state.db, "sharedCalendars", state.activeCalendar.id, "todos", id));
+    } else {
+      await deleteDoc(doc(state.db, "users", state.user.uid, "todos", id));
+    }
+    els.todoDialog.close();
+  } catch (error) {
+    console.error(error);
+    appAlert("ToDo\u306e\u524a\u9664\u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002");
+  }
+}
+
+async function handleToggleTodoComplete(item) {
+  if (!canEditTodos()) {
+    appAlert("\u3053\u306eToDo\u306f\u5909\u66f4\u3067\u304d\u307e\u305b\u3093\u3002");
+    renderTodos();
+    return;
+  }
+
+  try {
+    const target = isSharedCalendar()
+      ? doc(state.db, "sharedCalendars", state.activeCalendar.id, "todos", item.id)
+      : doc(state.db, "users", state.user.uid, "todos", item.id);
+    await updateDoc(target, {
+      ...item,
+      completed: true,
+      updated_at: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error(error);
+    appAlert("ToDo\u306e\u5b8c\u4e86\u66f4\u65b0\u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002");
+    renderTodos();
+  }
+}
+
+function openShareTodoDialog() {
+  const sourceTodo = state.todos.find((item) => item.id === els.todoId.value);
+  if (!sourceTodo || !isPersonalCalendar()) return;
+
+  els.shareTodoCalendarList.replaceChildren();
+  const calendars = getWritableSharedCalendars();
+
+  if (!state.user || !state.firebaseReady) {
+    els.shareTodoCalendarList.textContent = "\u5171\u6709\u3059\u308b\u306b\u306fGoogle\u30ed\u30b0\u30a4\u30f3\u304c\u5fc5\u8981\u3067\u3059\u3002";
+    els.shareTodoCalendarList.classList.add("empty");
+  } else if (!calendars.length) {
+    els.shareTodoCalendarList.textContent = "\u5171\u6709\u53ef\u80fd\u306a\u30ab\u30ec\u30f3\u30c0\u30fc\u306f\u3042\u308a\u307e\u305b\u3093\u3002";
+    els.shareTodoCalendarList.classList.add("empty");
+  } else {
+    els.shareTodoCalendarList.classList.remove("empty");
+    calendars.forEach((calendar) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "menu-item";
+      button.textContent = calendar.name;
+      button.addEventListener("click", () => handleShareTodoToCalendar(sourceTodo, calendar));
+      els.shareTodoCalendarList.appendChild(button);
+    });
+  }
+
+  els.shareTodoDialog.showModal();
+}
+
+async function handleShareTodoToCalendar(sourceTodo, calendar) {
+  if (!sourceTodo || !calendar || !state.user || !state.db) {
+    appAlert("\u5171\u6709\u3067\u304d\u307e\u305b\u3093\u3002");
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const todoId = crypto.randomUUID();
+  const copiedTodo = {
+    id: todoId,
+    title: sourceTodo.title,
+    due_date: sourceTodo.due_date || null,
+    due_time: sourceTodo.due_date ? sourceTodo.due_time || null : null,
+    memo: sourceTodo.memo || "",
+    completed: false,
+    created_at: now,
+    updated_at: now
+  };
+
+  try {
+    await setDoc(doc(state.db, "sharedCalendars", calendar.id, "todos", todoId), copiedTodo);
+    els.shareTodoDialog.close();
+    els.todoDialog.close();
+    appAlert(`${calendar.name} \u306bToDo\u3092\u5171\u6709\u3057\u307e\u3057\u305f\u3002`);
+  } catch (error) {
+    console.error(error);
+    appAlert("ToDo\u306e\u5171\u6709\u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002");
+  }
+}
+
+function getTodosByDate(dateKey) {
+  return state.todos.filter((todo) => todo.due_date === dateKey).sort(sortTodos);
 }
 
 function openEventDialog(dateKey, item = null) {
