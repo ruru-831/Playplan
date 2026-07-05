@@ -1,0 +1,9 @@
+{
+  "name": "playplan",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node --check app.js",
+    "start": "node server.js"
+  }
+}
