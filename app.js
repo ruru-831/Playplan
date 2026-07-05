@@ -2226,7 +2226,7 @@ function renderEventList(root, items) {
 function renderTodos() {
   renderTodoList(els.urgentTodoList, getTodoGroups(["overdue", "today"]));
   renderTodoList(els.laterTodoList, getTodoGroups(["week", "none"]));
-  els.newTodoBtn.disabled = !canEditTodos();
+  els.newTodoBtn.disabled = isSharedCalendar() && !canEditActiveCalendar();
 }
 
 function getTodoGroups(keys) {
