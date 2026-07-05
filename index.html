@@ -35,19 +35,21 @@
         <div class="menu-section settings-section">
           <h3>設定</h3>
           <div class="menu-settings">
-            <div class="panel-heading auth-heading">
-              <h2>同期</h2>
-              <div class="auth-primary-actions">
-                <button id="googleLoginBtn" class="button primary">Googleでログイン</button>
-                <button id="logoutBtn" class="button subtle hidden">ログアウト</button>
+            <section class="menu-settings-card">
+              <div class="panel-heading auth-heading">
+                <h2>同期</h2>
+                <div class="auth-primary-actions">
+                  <button id="googleLoginBtn" class="button primary">Googleでログイン</button>
+                  <button id="logoutBtn" class="button subtle hidden">ログアウト</button>
+                </div>
               </div>
-            </div>
-            <p id="syncStatus" class="mode-message">この端末の予定は localStorage に保存されます。</p>
-            <p id="authStatus" class="muted">Googleでログインすると、PCとスマホで同じ予定を見られます。</p>
-            <div class="auth-actions">
-              <button id="migrateBtn" class="button subtle hidden">この端末の予定を同期する</button>
-            </div>
-            <div class="notification-settings">
+              <p id="syncStatus" class="mode-message">この端末の予定は localStorage に保存されます。</p>
+              <p id="authStatus" class="muted">Googleでログインすると、PCとスマホで同じ予定を見られます。</p>
+              <div class="auth-actions">
+                <button id="migrateBtn" class="button subtle hidden">この端末の予定を同期する</button>
+              </div>
+            </section>
+            <section class="menu-settings-card notification-settings">
               <h2>通知</h2>
               <div class="search-row">
                 <select id="reminderMinutes">
@@ -60,7 +62,7 @@
                 <button id="notificationBtn" class="button subtle">アプリ内通知をオン</button>
               </div>
               <p class="muted">PlayPlanを開いている間、予定時刻の少し前に画面内通知を表示します。</p>
-            </div>
+            </section>
           </div>
         </div>
       </nav>

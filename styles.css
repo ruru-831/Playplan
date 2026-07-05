@@ -158,6 +158,15 @@ button {
   gap: 10px;
 }
 
+.menu-settings-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfd;
+}
+
 .menu-settings .search-row {
   flex-direction: column;
   align-items: stretch;
@@ -171,6 +180,13 @@ button {
 .notification-settings h2 {
   margin: 4px 0 0;
   font-size: 16px;
+}
+
+.notification-settings #notificationBtn {
+  min-height: 36px;
+  padding: 7px 9px;
+  font-size: 12px;
+  line-height: 1.25;
 }
 
 .eyebrow {
@@ -795,8 +811,12 @@ h2 {
 }
 
 .todo-list.empty {
+  display: grid;
+  place-items: center;
   color: var(--muted);
   font-size: 14px;
+  min-height: 100%;
+  text-align: center;
 }
 
 .today-panel .event-list.empty,
