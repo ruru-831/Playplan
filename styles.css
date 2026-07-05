@@ -845,7 +845,7 @@ h2 {
 .todo-item {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   gap: 8px;
   padding: 8px;
   border: 1px solid var(--line);
@@ -861,8 +861,10 @@ h2 {
 
 .todo-item input[type="checkbox"] {
   width: 18px;
+  height: 18px;
   min-height: 18px;
-  margin: 2px 0 0;
+  align-self: center;
+  margin: 0;
   padding: 0;
 }
 
@@ -1006,6 +1008,25 @@ label {
   box-shadow: var(--shadow);
   color: var(--text);
   pointer-events: auto;
+}
+
+.action-toast {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.toast-action {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #005731;
+  border-radius: 6px;
+  background: #e8f3ec;
+  color: #005731;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .toast strong {

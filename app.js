@@ -337,6 +337,45 @@ function showToast(title, message = "") {
   }, 7000);
 }
 
+function showUndoToast(title, message, actionLabel, onAction) {
+  if (!els.toastRoot) return;
+
+  const toast = document.createElement("article");
+  toast.className = "toast action-toast";
+
+  const body = document.createElement("div");
+  const titleEl = document.createElement("strong");
+  titleEl.textContent = title;
+  const messageEl = document.createElement("p");
+  messageEl.textContent = message;
+  body.append(titleEl, messageEl);
+
+  const actionButton = document.createElement("button");
+  actionButton.type = "button";
+  actionButton.className = "toast-action";
+  actionButton.textContent = actionLabel;
+
+  const timeoutId = setTimeout(() => {
+    toast.remove();
+  }, 9000);
+
+  actionButton.addEventListener("click", async () => {
+    clearTimeout(timeoutId);
+    actionButton.disabled = true;
+    try {
+      await onAction();
+      toast.remove();
+    } catch (error) {
+      console.error(error);
+      actionButton.disabled = false;
+      appAlert("ToDo\u306e\u5fa9\u5143\u306b\u5931\u6557\u3057\u307e\u3057\u305f\u3002");
+    }
+  });
+
+  toast.append(body, actionButton);
+  els.toastRoot.appendChild(toast);
+}
+
 function openMenu() {
   els.calendarMenu.classList.remove("hidden");
   els.menuOverlay.classList.remove("hidden");
@@ -2433,6 +2472,13 @@ async function handleToggleTodoComplete(item) {
       ...item,
       completed: true,
       updated_at: new Date().toISOString()
+    });
+    showUndoToast("ToDo\u3092\u5b8c\u4e86\u3057\u307e\u3057\u305f", item.title, "\u5143\u306b\u623b\u3059", async () => {
+      await updateDoc(target, {
+        ...item,
+        completed: false,
+        updated_at: new Date().toISOString()
+      });
     });
   } catch (error) {
     console.error(error);
