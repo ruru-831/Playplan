@@ -614,6 +614,10 @@ h2 {
   white-space: nowrap;
 }
 
+.todo-chip[style] {
+  border-style: dashed;
+}
+
 .side-panel {
   display: grid;
   grid-template-rows: repeat(4, minmax(0, 1fr));
@@ -1078,6 +1082,15 @@ label {
 
 .confirm-dialog form {
   gap: 12px;
+}
+
+.add-choice-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.add-choice-actions .button {
+  width: 100%;
 }
 
 .confirm-message {

@@ -106,7 +106,9 @@ service cloud.firestore {
           'memo',
           'completed',
           'created_at',
-          'updated_at'
+          'updated_at',
+          'created_by',
+          'creator_color'
         ])
         && request.resource.data.id == todoId
         && request.resource.data.id is string
@@ -124,6 +126,18 @@ service cloud.firestore {
         && request.resource.data.memo is string
         && request.resource.data.memo.size() <= 500
         && request.resource.data.completed is bool
+        && (
+          !request.resource.data.keys().hasAny(['created_by'])
+          || (
+            request.resource.data.created_by is string
+            && request.resource.data.created_by.size() > 0
+            && request.resource.data.created_by.size() <= 120
+          )
+        )
+        && (
+          !request.resource.data.keys().hasAny(['creator_color'])
+          || validColor(request.resource.data.creator_color)
+        )
         && validIsoDateString(request.resource.data.created_at)
         && validIsoDateString(request.resource.data.updated_at);
     }
@@ -176,15 +190,14 @@ service cloud.firestore {
       return request.resource.data.role in ['owner', 'editor', 'viewer']
         && request.resource.data.joinedAt is string
         && validIsoDateString(request.resource.data.joinedAt)
-        && (
-          request.resource.data.keys().hasOnly(['role', 'joinedAt'])
-          || request.resource.data.keys().hasOnly(['role', 'joinedAt', 'themeColor'])
-          || request.resource.data.keys().hasOnly(['role', 'joinedAt', 'inviteCodeUsed'])
-          || request.resource.data.keys().hasOnly(['role', 'joinedAt', 'inviteCodeUsed', 'themeColor'])
-        )
+        && request.resource.data.keys().hasOnly(['role', 'joinedAt', 'inviteCodeUsed', 'themeColor', 'color'])
         && (
           !request.resource.data.keys().hasAny(['themeColor'])
           || validColor(request.resource.data.themeColor)
+        )
+        && (
+          !request.resource.data.keys().hasAny(['color'])
+          || validColor(request.resource.data.color)
         )
         && (
           request.resource.data.role == 'owner'
@@ -202,7 +215,8 @@ service cloud.firestore {
           'joinedAt',
           'name',
           'inviteCode',
-          'themeColor'
+          'themeColor',
+          'color'
         ])
         && request.resource.data.role in ['owner', 'editor', 'viewer']
         && validIsoDateString(request.resource.data.joinedAt)
@@ -214,6 +228,10 @@ service cloud.firestore {
         && request.resource.data.inviteCode.size() <= 40
         && request.resource.data.inviteCode.matches('^[A-Z0-9]+$')
         && validColor(request.resource.data.themeColor)
+        && (
+          !request.resource.data.keys().hasAny(['color'])
+          || validColor(request.resource.data.color)
+        )
         && exists(memberPath(calendarId, request.auth.uid))
         && get(memberPath(calendarId, request.auth.uid)).data.role == request.resource.data.role;
     }
@@ -237,8 +255,12 @@ service cloud.firestore {
         )
         || (
           isOwnerUser(userId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['themeColor'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['themeColor', 'color'])
           && validColor(request.resource.data.themeColor)
+          && (
+            !request.resource.data.keys().hasAny(['color'])
+            || validColor(request.resource.data.color)
+          )
         )
         || (
           isSharedCalendarOwner(calendarId)
@@ -301,8 +323,12 @@ service cloud.firestore {
         allow update: if (
             isOwnerUser(userId)
             && isCalendarMember(calendarId)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['themeColor'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['themeColor', 'color'])
             && validColor(request.resource.data.themeColor)
+            && (
+              !request.resource.data.keys().hasAny(['color'])
+              || validColor(request.resource.data.color)
+            )
           )
           || (
             isCalendarMember(calendarId)
@@ -338,7 +364,18 @@ service cloud.firestore {
 
       match /todos/{todoId} {
         allow read: if isCalendarMember(calendarId);
-        allow create, update: if canEditCalendar(calendarId) && validTodo(todoId);
+        allow create: if canEditCalendar(calendarId)
+          && validTodo(todoId)
+          && (
+            !request.resource.data.keys().hasAny(['created_by'])
+            || request.resource.data.created_by == request.auth.uid
+          );
+        allow update: if canEditCalendar(calendarId)
+          && validTodo(todoId)
+          && (
+            !resource.data.keys().hasAny(['created_by'])
+            || request.resource.data.created_by == resource.data.created_by
+          );
         allow delete: if canEditCalendar(calendarId);
       }
     }

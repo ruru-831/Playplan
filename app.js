@@ -43,6 +43,7 @@ const state = {
   activeCalendar: { type: "personal", id: PERSONAL_CALENDAR_ID, name: "\u500b\u4eba\u30ab\u30ec\u30f3\u30c0\u30fc" },
   activeMemberRole: "owner",
   activeMemberColor: DEFAULT_THEME_COLOR,
+  pendingAddChoice: null,
   shareSourceEvent: null,
   pendingInviteJoin: null,
   pendingInviteCode: getInitialPendingInviteCode(),
@@ -62,7 +63,9 @@ const state = {
   db: null,
   unsubscribeEvents: null,
   unsubscribeTodos: null,
-  unsubscribeMemberships: null
+  unsubscribeMemberships: null,
+  unsubscribeSharedMembers: null,
+  sharedMembers: {}
 };
 
 const els = {
@@ -150,6 +153,11 @@ const els = {
   themeColorForm: document.querySelector("#themeColorForm"),
   themeColorInput: document.querySelector("#themeColorInput"),
   cancelThemeColorBtn: document.querySelector("#cancelThemeColorBtn"),
+  addChoiceDialog: document.querySelector("#addChoiceDialog"),
+  addChoiceTitle: document.querySelector("#addChoiceTitle"),
+  addChoiceEventBtn: document.querySelector("#addChoiceEventBtn"),
+  addChoiceTodoBtn: document.querySelector("#addChoiceTodoBtn"),
+  addChoiceCancelBtn: document.querySelector("#addChoiceCancelBtn"),
   appMessageDialog: document.querySelector("#appMessageDialog"),
   appMessageForm: document.querySelector("#appMessageForm"),
   appMessageTitle: document.querySelector("#appMessageTitle"),
@@ -219,6 +227,9 @@ function bindEvents() {
   els.deleteSharedCalendarBtn.addEventListener("click", handleDeleteSharedCalendar);
   els.joinColorForm.addEventListener("submit", handleJoinColorSubmit);
   els.joinColorDialog.addEventListener("cancel", (event) => event.preventDefault());
+  els.addChoiceEventBtn.addEventListener("click", handleAddChoiceEvent);
+  els.addChoiceTodoBtn.addEventListener("click", handleAddChoiceTodo);
+  els.addChoiceCancelBtn.addEventListener("click", () => els.addChoiceDialog.close());
 }
 
 function setDefaultDates() {
@@ -404,8 +415,20 @@ function normalizeThemeColor(value) {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? color.toUpperCase() : DEFAULT_THEME_COLOR;
 }
 
+function getMemberColorValue(raw) {
+  return normalizeThemeColor(raw?.color || raw?.themeColor);
+}
+
 function getCurrentMemberColor() {
   return normalizeThemeColor(state.activeMemberColor);
+}
+
+function getCreatorColor(item) {
+  const uid = typeof item?.created_by === "string" ? item.created_by : "";
+  if (isSharedCalendar() && uid && state.sharedMembers[uid]?.color) {
+    return normalizeThemeColor(state.sharedMembers[uid].color);
+  }
+  return normalizeThemeColor(item?.creator_color);
 }
 
 function updateEventTypeLabels() {
@@ -443,19 +466,27 @@ function getEventTypeClass(eventItem) {
 }
 
 function applySharedEventColor(element, eventItem) {
-  if (!isSharedCalendar() || eventItem?.event_type !== "other") return;
-  const color = normalizeThemeColor(eventItem.creator_color);
+  if (!isSharedCalendar()) return;
+  const color = getCreatorColor(eventItem);
   element.style.borderColor = color;
   element.style.background = color;
   element.style.color = "#fff";
 }
 
 function applySharedEventListColor(element, eventItem) {
-  if (!isSharedCalendar() || eventItem?.event_type !== "other") return;
-  const color = normalizeThemeColor(eventItem.creator_color);
+  if (!isSharedCalendar()) return;
+  const color = getCreatorColor(eventItem);
   element.style.borderLeftColor = color;
   const time = element.querySelector(".event-time");
   if (time) time.style.color = color;
+}
+
+function applySharedTodoColor(element, todo) {
+  if (!isSharedCalendar()) return;
+  const color = getCreatorColor(todo);
+  element.style.borderColor = color;
+  element.style.background = `${color}1A`;
+  element.style.color = color;
 }
 
 function openSharedCalendarDialog() {
@@ -752,7 +783,7 @@ function normalizeTodo(raw) {
   const createdAt = String(raw.created_at || new Date().toISOString());
   const updatedAt = String(raw.updated_at || createdAt);
 
-  return {
+  const todoItem = {
     id,
     title: title.slice(0, 100),
     due_date: dueDate,
@@ -762,6 +793,15 @@ function normalizeTodo(raw) {
     created_at: createdAt,
     updated_at: updatedAt
   };
+
+  if (typeof raw.created_by === "string" && raw.created_by.trim()) {
+    todoItem.created_by = raw.created_by.trim().slice(0, 120);
+  }
+  if (typeof raw.creator_color === "string") {
+    todoItem.creator_color = normalizeThemeColor(raw.creator_color);
+  }
+
+  return todoItem;
 }
 
 function normalizeDateKey(value) {
@@ -914,6 +954,7 @@ async function setupFirebase() {
       if (typeof state.unsubscribeMemberships === "function") {
         state.unsubscribeMemberships();
       }
+      unsubscribeSharedMembers();
 
       state.user = user;
       state.remoteEvents = [];
@@ -968,7 +1009,7 @@ function subscribeToMemberships(uid) {
         if (active) {
           state.activeCalendar = { type: "shared", id: active.id, name: active.name, inviteCode: active.inviteCode || "" };
           state.activeMemberRole = active.role;
-          state.activeMemberColor = normalizeThemeColor(active.themeColor);
+          state.activeMemberColor = getMemberColorValue(active);
         } else {
           switchActiveCalendar({ type: "personal" }, { keepMenuOpen: true });
         }
@@ -995,10 +1036,47 @@ function normalizeMembership(raw) {
     id,
     name: name.slice(0, 80),
     role,
-    themeColor: normalizeThemeColor(raw.themeColor),
+    color: getMemberColorValue(raw),
+    themeColor: getMemberColorValue(raw),
     inviteCode: typeof raw.inviteCode === "string" ? raw.inviteCode : "",
     joinedAt: String(raw.joinedAt || "")
   };
+}
+
+function unsubscribeSharedMembers() {
+  if (typeof state.unsubscribeSharedMembers === "function") {
+    state.unsubscribeSharedMembers();
+  }
+  state.unsubscribeSharedMembers = null;
+  state.sharedMembers = {};
+}
+
+function subscribeToSharedMembers(calendarId) {
+  unsubscribeSharedMembers();
+  if (!state.user || !state.firebaseReady || !calendarId) return;
+
+  const membersRef = collection(state.db, "sharedCalendars", calendarId, "members");
+  state.unsubscribeSharedMembers = onSnapshot(
+    membersRef,
+    (snapshot) => {
+      state.sharedMembers = Object.fromEntries(
+        snapshot.docs.map((item) => [
+          item.id,
+          {
+            role: String(item.data().role || "viewer"),
+            color: getMemberColorValue(item.data()),
+            joinedAt: String(item.data().joinedAt || "")
+          }
+        ])
+      );
+      render();
+    },
+    (error) => {
+      console.error(error);
+      state.sharedMembers = {};
+      render();
+    }
+  );
 }
 
 function subscribeToActiveEvents() {
@@ -1247,11 +1325,13 @@ function switchActiveCalendar(nextCalendar, options = {}) {
       inviteCode: membership.inviteCode || ""
     };
     state.activeMemberRole = membership.role;
-    state.activeMemberColor = normalizeThemeColor(membership.themeColor);
+    state.activeMemberColor = getMemberColorValue(membership);
+    subscribeToSharedMembers(membership.id);
   } else {
     state.activeCalendar = { type: "personal", id: PERSONAL_CALENDAR_ID, name: "\u500b\u4eba\u30ab\u30ec\u30f3\u30c0\u30fc" };
     state.activeMemberRole = "owner";
     state.activeMemberColor = DEFAULT_THEME_COLOR;
+    unsubscribeSharedMembers();
   }
 
   state.remoteEvents = [];
@@ -1318,6 +1398,7 @@ async function handleCreateSharedCalendar(event) {
     await setDoc(doc(state.db, "sharedCalendars", calendarRef.id, "members", state.user.uid), {
       role: "owner",
       joinedAt: now,
+      color: themeColor,
       themeColor
     });
 
@@ -1328,6 +1409,7 @@ async function handleCreateSharedCalendar(event) {
         joinedAt: now,
         name,
         inviteCode,
+        color: themeColor,
         themeColor
       }),
       setDoc(doc(state.db, "inviteCodes", inviteCode), {
@@ -1339,7 +1421,7 @@ async function handleCreateSharedCalendar(event) {
     els.sharedCalendarDialog.close();
     state.sharedCalendars = [
       ...state.sharedCalendars.filter((item) => item.id !== calendarRef.id),
-      { id: calendarRef.id, name, role: "owner", inviteCode, joinedAt: now, themeColor }
+      { id: calendarRef.id, name, role: "owner", inviteCode, joinedAt: now, color: themeColor, themeColor }
     ];
     switchActiveCalendar({ type: "shared", id: calendarRef.id }, { keepMenuOpen: true });
   } catch (error) {
@@ -1419,25 +1501,42 @@ async function handleThemeColorSubmit(event) {
 
   try {
     await Promise.all([
-      updateDoc(doc(state.db, "sharedCalendars", calendarId, "members", state.user.uid), { themeColor }),
-      updateDoc(doc(state.db, "users", state.user.uid, "calendarMemberships", calendarId), { themeColor })
+      updateDoc(doc(state.db, "sharedCalendars", calendarId, "members", state.user.uid), { color: themeColor, themeColor }),
+      updateDoc(doc(state.db, "users", state.user.uid, "calendarMemberships", calendarId), { color: themeColor, themeColor })
     ]);
 
-    const eventsSnapshot = await getDocs(collection(state.db, "sharedCalendars", calendarId, "events"));
-    const updates = eventsSnapshot.docs
+    const [eventsSnapshot, todosSnapshot] = await Promise.all([
+      getDocs(collection(state.db, "sharedCalendars", calendarId, "events")),
+      getDocs(collection(state.db, "sharedCalendars", calendarId, "todos"))
+    ]);
+    const eventUpdates = eventsSnapshot.docs
       .map((eventDoc) => ({ id: eventDoc.id, data: eventDoc.data() }))
-      .filter(({ data }) => data.created_by === state.user.uid && data.event_type === "other")
+      .filter(({ data }) => data.created_by === state.user.uid)
       .map(({ id }) => updateDoc(doc(state.db, "sharedCalendars", calendarId, "events", id), { creator_color: themeColor }));
-    await Promise.all(updates);
+    const todoUpdates = todosSnapshot.docs
+      .map((todoDoc) => ({ id: todoDoc.id, data: todoDoc.data() }))
+      .filter(({ data }) => data.created_by === state.user.uid)
+      .map(({ id }) => updateDoc(doc(state.db, "sharedCalendars", calendarId, "todos", id), { creator_color: themeColor }));
+    await Promise.all([...eventUpdates, ...todoUpdates]);
 
     state.activeMemberColor = themeColor;
+    state.sharedMembers = {
+      ...state.sharedMembers,
+      [state.user.uid]: {
+        ...(state.sharedMembers[state.user.uid] || {}),
+        color: themeColor
+      }
+    };
     state.sharedCalendars = state.sharedCalendars.map((calendar) =>
-      calendar.id === calendarId ? { ...calendar, themeColor } : calendar
+      calendar.id === calendarId ? { ...calendar, color: themeColor, themeColor } : calendar
     );
     state.remoteEvents = state.remoteEvents.map((eventItem) =>
-      eventItem.created_by === state.user.uid && eventItem.event_type === "other"
+      eventItem.created_by === state.user.uid
         ? { ...eventItem, creator_color: themeColor }
         : eventItem
+    );
+    state.todos = state.todos.map((todo) =>
+      todo.created_by === state.user.uid ? { ...todo, creator_color: themeColor } : todo
     );
     reconcileVisibleEvents();
     els.themeColorDialog.close();
@@ -1538,7 +1637,7 @@ function buildSharedEventCopy(sourceEvent, calendar) {
     created_at: now,
     updated_at: now,
     created_by: state.user?.uid || "",
-    creator_color: normalizeThemeColor(calendar?.themeColor)
+    creator_color: getMemberColorValue(calendar)
   };
 
   if (sourceEvent.event_type === "game" || sourceEvent.event_type === "other" || sourceEvent.event_type === "common") {
@@ -1625,6 +1724,7 @@ async function handleJoinColorSubmit(event) {
         role: "editor",
         joinedAt: now,
         inviteCodeUsed: join.inviteCode,
+        color: themeColor,
         themeColor
       },
       { merge: true }
@@ -1642,6 +1742,7 @@ async function handleJoinColorSubmit(event) {
         joinedAt: now,
         name: calendarName,
         inviteCode,
+        color: themeColor,
         themeColor
       },
       { merge: true }
@@ -1657,6 +1758,7 @@ async function handleJoinColorSubmit(event) {
         role: "editor",
         inviteCode,
         joinedAt: now,
+        color: themeColor,
         themeColor
       }
     ];
@@ -2052,7 +2154,7 @@ function createDayCell(date, isMuted) {
   cell.className = "day-cell";
   if (isMuted) cell.classList.add("muted-day");
   if (key === toDateKey(new Date())) cell.classList.add("today");
-  cell.addEventListener("click", () => openEventDialog(key));
+  cell.addEventListener("click", () => openAddChoiceDialog(key));
 
   const head = document.createElement("div");
   head.className = "day-head";
@@ -2084,6 +2186,7 @@ function createDayCell(date, isMuted) {
     .forEach((item) => {
       const chip = document.createElement("button");
       chip.className = "todo-chip";
+      applySharedTodoColor(chip, item);
       chip.type = "button";
       chip.textContent = `${item.due_time ? `${item.due_time} ` : ""}${item.title}`;
       chip.addEventListener("click", (clickEvent) => {
@@ -2103,8 +2206,7 @@ function createWeekDayColumn(date) {
   column.style.height = `${HOUR_HEIGHT * 24}px`;
   if (key === toDateKey(new Date())) column.classList.add("today");
   column.addEventListener("click", (clickEvent) => {
-    openEventDialog(key);
-    els.startTime.value = getTimeFromWeekClick(clickEvent);
+    openAddChoiceDialog(key, { startTime: getTimeFromWeekClick(clickEvent) });
   });
 
   getWeekEventSegments(key).forEach(({ item, topMinutes, durationMinutes }) => {
@@ -2137,6 +2239,40 @@ function createWeekDayColumn(date) {
   }
 
   return column;
+}
+
+function openAddChoiceDialog(dateKey, options = {}) {
+  if (isSharedCalendar() && !canEditActiveCalendar()) {
+    appAlert("\u3053\u306e\u5171\u6709\u30ab\u30ec\u30f3\u30c0\u30fc\u306f\u8aad\u307f\u53d6\u308a\u5c02\u7528\u3067\u3059\u3002");
+    return;
+  }
+
+  state.pendingAddChoice = {
+    dateKey,
+    startTime: options.startTime || ""
+  };
+  els.addChoiceTitle.textContent = `${dateKey}\u306b\u8ffd\u52a0\u3059\u308b\u3082\u306e\u3092\u9078\u629e`;
+  els.addChoiceTodoBtn.disabled = !canEditTodos();
+  els.addChoiceDialog.showModal();
+}
+
+function handleAddChoiceEvent() {
+  const choice = state.pendingAddChoice;
+  if (!choice) return;
+  els.addChoiceDialog.close();
+  openEventDialog(choice.dateKey);
+  if (choice.startTime) {
+    els.startTime.value = choice.startTime;
+  }
+  state.pendingAddChoice = null;
+}
+
+function handleAddChoiceTodo() {
+  const choice = state.pendingAddChoice;
+  if (!choice) return;
+  els.addChoiceDialog.close();
+  openTodoDialog(null, { dueDate: choice.dateKey });
+  state.pendingAddChoice = null;
 }
 
 function updateCurrentTimeLine() {
@@ -2374,7 +2510,7 @@ function canEditTodos() {
   return Boolean(state.user && state.firebaseReady && canEditActiveCalendar());
 }
 
-function openTodoDialog(item = null) {
+function openTodoDialog(item = null, options = {}) {
   if (!item && !canEditTodos()) {
     appAlert(isSharedCalendar() ? "\u3053\u306e\u5171\u6709\u30ab\u30ec\u30f3\u30c0\u30fc\u306f\u8aad\u307f\u53d6\u308a\u5c02\u7528\u3067\u3059\u3002" : "ToDo\u3092\u4f7f\u3046\u306b\u306fGoogle\u30ed\u30b0\u30a4\u30f3\u304c\u5fc5\u8981\u3067\u3059\u3002");
     return;
@@ -2384,7 +2520,7 @@ function openTodoDialog(item = null) {
   els.todoDialogTitle.textContent = item ? "ToDo\u3092\u7de8\u96c6" : "ToDo\u3092\u8ffd\u52a0";
   els.todoId.value = item?.id || "";
   els.todoTitle.value = item?.title || "";
-  els.todoDueDate.value = item?.due_date || "";
+  els.todoDueDate.value = item?.due_date || options.dueDate || "";
   els.todoDueTime.value = item?.due_time || "";
   els.todoMemo.value = item?.memo || "";
   [els.todoTitle, els.todoDueDate, els.todoDueTime, els.todoMemo].forEach((input) => {
@@ -2420,6 +2556,11 @@ async function handleSaveTodo(event) {
   if (!nextTodo) {
     appAlert("ToDo\u306e\u5165\u529b\u5185\u5bb9\u304c\u6b63\u3057\u304f\u3042\u308a\u307e\u305b\u3093\u3002");
     return;
+  }
+
+  if (isSharedCalendar()) {
+    nextTodo.created_by = previousTodo?.created_by || state.user?.uid || "";
+    nextTodo.creator_color = normalizeThemeColor(previousTodo?.creator_color || getCurrentMemberColor());
   }
 
   try {
@@ -2531,7 +2672,9 @@ async function handleShareTodoToCalendar(sourceTodo, calendar) {
     memo: sourceTodo.memo || "",
     completed: false,
     created_at: now,
-    updated_at: now
+    updated_at: now,
+    created_by: state.user.uid,
+    creator_color: getMemberColorValue(calendar)
   };
 
   try {
