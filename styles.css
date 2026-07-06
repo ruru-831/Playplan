@@ -1160,6 +1160,21 @@ label {
     flex-direction: column;
   }
 
+  .topbar {
+    align-items: flex-end;
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .topbar > div {
+    min-width: 0;
+  }
+
+  .menu-button {
+    align-self: flex-end;
+    margin-left: auto;
+  }
+
   .auth-primary-actions .button {
     width: 100%;
     min-width: 0;
