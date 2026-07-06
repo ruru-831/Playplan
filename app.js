@@ -431,6 +431,17 @@ function getCreatorColor(item) {
   return normalizeThemeColor(item?.creator_color);
 }
 
+function getExplicitCreatorColor(item) {
+  const uid = typeof item?.created_by === "string" ? item.created_by : "";
+  if (isSharedCalendar() && uid && state.sharedMembers[uid]?.color) {
+    return normalizeThemeColor(state.sharedMembers[uid].color);
+  }
+  if (typeof item?.creator_color === "string" && /^#[0-9a-fA-F]{6}$/.test(item.creator_color.trim())) {
+    return normalizeThemeColor(item.creator_color);
+  }
+  return "";
+}
+
 function updateEventTypeLabels() {
   const currentValue = els.eventType.value;
   const options = isSharedCalendar()
@@ -467,7 +478,8 @@ function getEventTypeClass(eventItem) {
 
 function applySharedEventColor(element, eventItem) {
   if (!isSharedCalendar()) return;
-  const color = getCreatorColor(eventItem);
+  const color = getExplicitCreatorColor(eventItem);
+  if (!color) return;
   element.style.borderColor = color;
   element.style.background = color;
   element.style.color = "#fff";
@@ -475,7 +487,8 @@ function applySharedEventColor(element, eventItem) {
 
 function applySharedEventListColor(element, eventItem) {
   if (!isSharedCalendar()) return;
-  const color = getCreatorColor(eventItem);
+  const color = getExplicitCreatorColor(eventItem);
+  if (!color) return;
   element.style.borderLeftColor = color;
   const time = element.querySelector(".event-time");
   if (time) time.style.color = color;
