@@ -477,7 +477,7 @@ function getEventTypeClass(eventItem) {
 }
 
 function applySharedEventColor(element, eventItem) {
-  if (!isSharedCalendar()) return;
+  if (!isSharedCalendar() || eventItem?.event_type !== "other") return;
   const color = getExplicitCreatorColor(eventItem);
   if (!color) return;
   element.style.borderColor = color;
@@ -486,7 +486,7 @@ function applySharedEventColor(element, eventItem) {
 }
 
 function applySharedEventListColor(element, eventItem) {
-  if (!isSharedCalendar()) return;
+  if (!isSharedCalendar() || eventItem?.event_type !== "other") return;
   const color = getExplicitCreatorColor(eventItem);
   if (!color) return;
   element.style.borderLeftColor = color;
@@ -1524,7 +1524,7 @@ async function handleThemeColorSubmit(event) {
     ]);
     const eventUpdates = eventsSnapshot.docs
       .map((eventDoc) => ({ id: eventDoc.id, data: eventDoc.data() }))
-      .filter(({ data }) => data.created_by === state.user.uid)
+      .filter(({ data }) => data.created_by === state.user.uid && data.event_type === "other")
       .map(({ id }) => updateDoc(doc(state.db, "sharedCalendars", calendarId, "events", id), { creator_color: themeColor }));
     const todoUpdates = todosSnapshot.docs
       .map((todoDoc) => ({ id: todoDoc.id, data: todoDoc.data() }))
@@ -1544,7 +1544,7 @@ async function handleThemeColorSubmit(event) {
       calendar.id === calendarId ? { ...calendar, color: themeColor, themeColor } : calendar
     );
     state.remoteEvents = state.remoteEvents.map((eventItem) =>
-      eventItem.created_by === state.user.uid
+      eventItem.created_by === state.user.uid && eventItem.event_type === "other"
         ? { ...eventItem, creator_color: themeColor }
         : eventItem
     );
@@ -1639,6 +1639,10 @@ function openShareEventDialog() {
 function buildSharedEventCopy(sourceEvent, calendar) {
   const now = new Date().toISOString();
   const eventId = crypto.randomUUID();
+  const eventType =
+    sourceEvent.event_type === "game" || sourceEvent.event_type === "other" || sourceEvent.event_type === "common"
+      ? sourceEvent.event_type
+      : "game";
   const copiedEvent = {
     id: eventId,
     event_date: sourceEvent.event_date,
@@ -1649,12 +1653,12 @@ function buildSharedEventCopy(sourceEvent, calendar) {
     reminder_minutes: sanitizeReminder(sourceEvent.reminder_minutes),
     created_at: now,
     updated_at: now,
-    created_by: state.user?.uid || "",
-    creator_color: getMemberColorValue(calendar)
+    created_by: state.user?.uid || ""
   };
 
-  if (sourceEvent.event_type === "game" || sourceEvent.event_type === "other" || sourceEvent.event_type === "common") {
-    copiedEvent.event_type = sourceEvent.event_type;
+  copiedEvent.event_type = eventType;
+  if (eventType === "other") {
+    copiedEvent.creator_color = getMemberColorValue(calendar);
   }
 
   return copiedEvent;
@@ -1889,7 +1893,9 @@ async function handleSaveEvent(event) {
 
   if (isSharedCalendar()) {
     nextEvent.created_by = previousEvent?.created_by || state.user?.uid || "";
-    nextEvent.creator_color = normalizeThemeColor(previousEvent?.creator_color || getCurrentMemberColor());
+    if (nextEvent.event_type === "other") {
+      nextEvent.creator_color = normalizeThemeColor(previousEvent?.creator_color || getCurrentMemberColor());
+    }
   }
 
   if (isSharedCalendar() && !canEditActiveCalendar()) {
