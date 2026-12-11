@@ -1438,3 +1438,11 @@ label {
     font-size: 9px;
   }
 }
+
+/* Personal calendar additions */
+.event-chip.event-orb-garden, .week-event.event-orb-garden { background:#DCEAF7; border-color:#b8ccdf; color:#263746; }
+.event-chip.event-remind, .week-event.event-remind { background:#F5DDE4; border-color:#dfc1ca; color:#49323a; }
+.event-item.event-orb-garden { border-left:5px solid #DCEAF7; background:#DCEAF7; color:#263746; }
+.event-item.event-orb-garden .event-time { color:#263746; }
+.event-item.event-remind { border-left:5px solid #F5DDE4; background:#F5DDE4; color:#49323a; }
+.event-item.event-remind .event-time { color:#49323a; }

@@ -108,6 +108,7 @@ const els = {
   dialogTitle: document.querySelector("#dialogTitle"),
   eventId: document.querySelector("#eventId"),
   eventDate: document.querySelector("#eventDate"),
+  endDate: document.querySelector("#endDate"),
   eventType: document.querySelector("#eventType"),
   startTime: document.querySelector("#startTime"),
   endTime: document.querySelector("#endTime"),
@@ -197,6 +198,8 @@ function bindEvents() {
   els.newEventBtn.addEventListener("click", () => openEventDialog(toDateKey(new Date())));
   els.closeDialogBtn.addEventListener("click", () => els.eventDialog.close());
   els.eventForm.addEventListener("submit", handleSaveEvent);
+  els.eventDate.addEventListener("change", () => { if (!els.endDate.dataset.manuallyChanged) els.endDate.value = els.eventDate.value; });
+  els.endDate.addEventListener("change", () => { els.endDate.dataset.manuallyChanged = "1"; });
   els.deleteEventBtn.addEventListener("click", handleDeleteEvent);
   els.shareEventBtn.addEventListener("click", openShareEventDialog);
   els.cancelShareEventBtn.addEventListener("click", () => els.shareEventDialog.close());
@@ -452,7 +455,7 @@ function updateEventTypeLabels() {
       ]
     : [
         ["game", "\u30b2\u30fc\u30e0\u4e88\u5b9a"],
-        ["other", "\u305d\u308c\u4ee5\u5916\u306e\u4e88\u5b9a"]
+        ["other", "\u305d\u308c\u4ee5\u5916\u306e\u4e88\u5b9a"], ["orb_garden", "ORB GARDEN"], ["remind", "\u30ea\u30de\u30a4\u30f3\u30c9"]
       ];
 
   els.eventType.replaceChildren(
@@ -472,6 +475,8 @@ function normalizeEventTypeValue(value) {
 }
 
 function getEventTypeClass(eventItem) {
+  if (isPersonalCalendar() && eventItem?.event_type === "orb_garden") return "event-orb-garden";
+  if (isPersonalCalendar() && eventItem?.event_type === "remind") return "event-remind";
   if (eventItem?.event_type === "common") return "event-common";
   return eventItem?.event_type === "other" ? "event-other" : "event-game";
 }
@@ -771,9 +776,10 @@ function normalizeEvent(raw) {
     updated_at: updatedAt
   };
 
-  if (raw.event_type === "game" || raw.event_type === "other" || raw.event_type === "common") {
+  if (["game", "other", "common", "orb_garden", "remind"].includes(raw.event_type)) {
     eventItem.event_type = raw.event_type;
   }
+  if (typeof raw.end_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.end_date)) eventItem.end_date = raw.end_date;
   if (typeof raw.created_by === "string" && raw.created_by.trim()) {
     eventItem.created_by = raw.created_by.trim().slice(0, 120);
   }
@@ -1672,6 +1678,7 @@ async function handleShareEventToCalendar(calendarId) {
     return;
   }
 
+  if (["orb_garden", "remind"].includes(sourceEvent.event_type) || (sourceEvent.end_date && sourceEvent.end_date !== sourceEvent.event_date)) { appAlert("\u3053\u306e\u4e88\u5b9a\u306e\u7a2e\u985e\u307e\u305f\u306f\u8907\u6570\u65e5\u7a0b\u306f\u5171\u6709\u30ab\u30ec\u30f3\u30c0\u30fc\u306b\u5bfe\u5fdc\u3057\u3066\u3044\u307e\u305b\u3093\u3002"); return; }
   const copiedEvent = buildSharedEventCopy(sourceEvent, calendar);
 
   try {
@@ -1872,15 +1879,17 @@ async function handleSaveEvent(event) {
   const previousLocalEvent = state.localEvents.find((item) => item.id === id) || null;
   const previousRemoteEvent = state.remoteEvents.find((item) => item.id === id) || null;
   const previousEvent = previousLocalEvent || previousRemoteEvent;
+  if (isPersonalCalendar() && (els.endDate.value < els.eventDate.value || (els.startTime.value && els.endTime.value && `${els.endDate.value}T${els.endTime.value}` < `${els.eventDate.value}T${els.startTime.value}`))) { appAlert("\u7d42\u4e86\u65e5\u6642\u306f\u958b\u59cb\u65e5\u6642\u3088\u308a\u524d\u306b\u3067\u304d\u307e\u305b\u3093\u3002"); return; }
 
   const nextEvent = normalizeEvent({
     id,
     event_date: els.eventDate.value,
+    ...(isPersonalCalendar() ? { end_date: els.endDate.value || els.eventDate.value } : {}),
     start_time: els.startTime.value || null,
     end_time: els.endTime.value || null,
     friend_name: els.friendName.value.trim(),
     memo: els.memo.value.trim(),
-    event_type: isSharedCalendar() ? normalizeEventTypeValue(els.eventType.value) : els.eventType.value === "other" ? "other" : "game",
+    event_type: isSharedCalendar() ? normalizeEventTypeValue(els.eventType.value) : els.eventType.value,
     reminder_minutes: sanitizeReminder(els.reminderMinutes.value),
     created_at: previousEvent?.created_at || now,
     updated_at: now
@@ -2228,7 +2237,7 @@ function createWeekDayColumn(date) {
     openAddChoiceDialog(key, { startTime: getTimeFromWeekClick(clickEvent) });
   });
 
-  getWeekEventSegments(key).forEach(({ item, topMinutes, durationMinutes }) => {
+  getWeekEventSegments(key).forEach(({ item, topMinutes, durationMinutes, displayRange }) => {
     const eventButton = document.createElement("button");
     eventButton.className = "week-event";
     eventButton.classList.add(getEventTypeClass(item));
@@ -2238,7 +2247,7 @@ function createWeekDayColumn(date) {
     eventButton.style.height = `${(durationMinutes / 60) * HOUR_HEIGHT}px`;
 
     const timeLabel = document.createElement("strong");
-    timeLabel.textContent = formatTimeRange(item);
+    timeLabel.textContent = displayRange || formatTimeRange(item);
 
     const friendLabel = document.createElement("span");
     friendLabel.textContent = item.friend_name;
@@ -2335,6 +2344,16 @@ function getWeekEventSegments(dateKey) {
     .flatMap((eventItem) => {
       const start = timeToMinutes(eventItem.start_time);
       const end = normalizeTime(eventItem.end_time) ? timeToMinutes(eventItem.end_time) : null;
+      const endDate = eventItem.end_date || eventItem.event_date;
+
+      if (eventItem.event_date <= dateKey && endDate >= dateKey && endDate !== eventItem.event_date) {
+        const firstDay = dateKey === eventItem.event_date;
+        const lastDay = dateKey === endDate;
+        const topMinutes = firstDay ? start : 0;
+        const bottomMinutes = lastDay ? (end ?? dayMinutes) : dayMinutes;
+        if (lastDay && end === 0) return [];
+        return [{ item: eventItem, topMinutes, durationMinutes: Math.max(bottomMinutes - topMinutes, 1), displayRange: `${minutesToTime(topMinutes)}-${minutesToTime(bottomMinutes)}` }];
+      }
 
       if (eventItem.event_date === dateKey) {
         if (end === null) {
@@ -2363,10 +2382,9 @@ function renderToday() {
 }
 
 function isUpcomingTodayEvent(eventItem) {
-  const now = new Date();
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  const startMinutes = timeToMinutes(eventItem.start_time);
-  return startMinutes > currentMinutes;
+  if (!eventItem.start_time) return false;
+  const startsAt = new Date(`${eventItem.event_date}T${normalizeTime(eventItem.start_time)}`);
+  return startsAt.getTime() > Date.now();
 }
 
 function renderSearch() {
@@ -2722,14 +2740,18 @@ function openEventDialog(dateKey, item = null) {
   els.dialogTitle.textContent = item ? "\u4e88\u5b9a\u3092\u7de8\u96c6" : "\u4e88\u5b9a\u3092\u8ffd\u52a0";
   els.eventId.value = item?.id || "";
   els.eventDate.value = item?.event_date || dateKey;
-  els.eventType.value = normalizeEventTypeValue(item?.event_type);
+  const legacyOvernight = item && !item.end_date && item.end_time && timeToMinutes(item.end_time) < timeToMinutes(item.start_time);
+  els.endDate.value = item?.end_date || (legacyOvernight ? getNextDateKey(item.event_date) : item?.event_date) || dateKey;
+  els.endDate.closest("label").hidden = isSharedCalendar();
+  els.endDate.dataset.manuallyChanged = item?.end_date && item.end_date !== item.event_date ? "1" : "";
+  els.eventType.value = isPersonalCalendar() && ["orb_garden", "remind"].includes(item?.event_type) ? item.event_type : normalizeEventTypeValue(item?.event_type);
   els.startTime.value = normalizeTime(item?.start_time) || "";
   els.endTime.value = normalizeTime(item?.end_time) || "";
   els.friendName.value = item?.friend_name || "";
   els.memo.value = item?.memo || "";
   els.reminderMinutes.value = String(sanitizeReminder(item?.reminder_minutes));
   const readOnly = isSharedCalendar() && !canEditActiveCalendar();
-  [els.eventDate, els.eventType, els.startTime, els.endTime, els.friendName, els.memo, els.reminderMinutes].forEach((input) => {
+  [els.eventDate, els.endDate, els.eventType, els.startTime, els.endTime, els.friendName, els.memo, els.reminderMinutes].forEach((input) => {
     input.disabled = readOnly;
   });
   els.eventForm.querySelector('button[type="submit"]').classList.toggle("hidden", readOnly);
@@ -2740,7 +2762,11 @@ function openEventDialog(dateKey, item = null) {
 
 function getEventsByDate(dateKey) {
   return state.events
-    .filter((eventItem) => eventItem.event_date === dateKey)
+    .filter((eventItem) => {
+      const implicitOvernight = !eventItem.end_date && eventItem.end_time && timeToMinutes(eventItem.end_time) <= timeToMinutes(eventItem.start_time) && timeToMinutes(eventItem.end_time) > 0;
+      const endDate = eventItem.end_date || (implicitOvernight ? getNextDateKey(eventItem.event_date) : eventItem.event_date);
+      return eventItem.event_date <= dateKey && endDate >= dateKey;
+    })
     .sort((a, b) => (a.start_time || "").localeCompare(b.start_time || ""));
 }
 

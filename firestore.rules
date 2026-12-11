@@ -33,18 +33,34 @@ service cloud.firestore {
         );
     }
 
+    function validCalendarDate(value) {
+      return value is string
+        && value.size() == 10
+        && value.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && int(value[0:4]) >= 1
+        && int(value[5:7]) >= 1
+        && int(value[5:7]) <= 12
+        && int(value[8:10]) >= 1
+        && int(value[8:10]) <= (
+          int(value[5:7]) == 2
+            ? ((int(value[0:4]) % 400 == 0 || (int(value[0:4]) % 4 == 0 && int(value[0:4]) % 100 != 0)) ? 29 : 28)
+            : (int(value[5:7]) in [4, 6, 9, 11] ? 30 : 31)
+        );
+    }
+
     function validColor(value) {
       return value is string
         && value.size() == 7
         && value.matches('^#[0-9A-Fa-f]{6}$');
     }
 
-    function validEvent(eventId) {
+    function validEvent(eventId, personal, allowLegacyOvernight) {
       return eventId.size() > 0
         && eventId.size() <= 120
-        && request.resource.data.keys().hasOnly([
+        && request.resource.data.keys().hasOnly(personal ? [
           'id',
           'event_date',
+          'end_date',
           'event_type',
           'start_time',
           'end_time',
@@ -55,19 +71,25 @@ service cloud.firestore {
           'updated_at',
           'created_by',
           'creator_color'
+        ] : [
+          'id', 'event_date', 'event_type', 'start_time', 'end_time', 'friend_name', 'memo', 'reminder_minutes', 'created_at', 'updated_at', 'created_by', 'creator_color'
         ])
         && request.resource.data.id == eventId
         && request.resource.data.id is string
         && request.resource.data.id.size() > 0
         && request.resource.data.id.size() <= 120
-        && request.resource.data.event_date is string
-        && request.resource.data.event_date.size() == 10
-        && request.resource.data.event_date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (personal
+          ? validCalendarDate(request.resource.data.event_date)
+          : (request.resource.data.event_date is string
+            && request.resource.data.event_date.size() == 10
+            && request.resource.data.event_date.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!personal || !request.resource.data.keys().hasAny(['end_date']) || (validCalendarDate(request.resource.data.end_date) && request.resource.data.end_date >= request.resource.data.event_date))
+        && (!personal || request.resource.data.start_time == null || request.resource.data.end_time == null || request.resource.data.end_time >= request.resource.data.start_time || allowLegacyOvernight || (request.resource.data.keys().hasAny(['end_date']) && request.resource.data.end_date > request.resource.data.event_date))
         && (
           !request.resource.data.keys().hasAny(['event_type'])
           || (
             request.resource.data.event_type is string
-            && request.resource.data.event_type in ['game', 'other', 'common']
+            && request.resource.data.event_type in (personal ? ['game', 'other', 'common', 'orb_garden', 'remind'] : ['game', 'other', 'common'])
           )
         )
         && validTime(request.resource.data.start_time)
@@ -238,7 +260,22 @@ service cloud.firestore {
 
     match /users/{userId}/events/{eventId} {
       allow read, delete: if isOwnerUser(userId);
-      allow create, update: if isOwnerUser(userId) && validEvent(eventId);
+      allow create: if isOwnerUser(userId)
+        && validEvent(eventId, true, false);
+      allow update: if isOwnerUser(userId)
+        && validEvent(eventId, true,
+          !resource.data.keys().hasAny(['end_date'])
+          && resource.data.event_date == request.resource.data.event_date
+          && resource.data.start_time == request.resource.data.start_time
+          && resource.data.end_time == request.resource.data.end_time
+          && (
+            (request.resource.data.keys().hasAny(['end_date'])
+              && request.resource.data.end_date > request.resource.data.event_date
+              && request.resource.data.end_time < request.resource.data.start_time)
+            || (!request.resource.data.keys().hasAny(['end_date'])
+              && request.resource.data.end_time < request.resource.data.start_time)
+          )
+        );
     }
 
     match /users/{userId}/todos/{todoId} {
@@ -348,13 +385,13 @@ service cloud.firestore {
       match /events/{eventId} {
         allow read: if isCalendarMember(calendarId);
         allow create: if canEditCalendar(calendarId)
-          && validEvent(eventId)
+          && validEvent(eventId, false, false)
           && (
             !request.resource.data.keys().hasAny(['created_by'])
             || request.resource.data.created_by == request.auth.uid
           );
         allow update: if canEditCalendar(calendarId)
-          && validEvent(eventId)
+          && validEvent(eventId, false, false)
           && (
             !resource.data.keys().hasAny(['created_by'])
             || request.resource.data.created_by == resource.data.created_by
